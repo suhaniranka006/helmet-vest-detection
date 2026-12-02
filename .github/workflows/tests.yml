@@ -14,5 +14,5 @@ jobs:
           python-version: "3.11"
       - name: Install test dependencies
         run: python -m pip install -r requirements-dev.txt
-      - name: Run tests (verdict logic and metrics, no model needed)
+      - name: Run tests (verdict, metrics, tracking, meta-classifier, API, balancing)
         run: python -m pytest -v

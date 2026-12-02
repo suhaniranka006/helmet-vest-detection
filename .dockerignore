@@ -1,0 +1,14 @@
+.venv/
+.git/
+.github/
+.pytest_cache/
+__pycache__/
+*.pyc
+docs/
+eval/
+notebooks/
+runs/
+tests/
+weights/
+yolov8*.pt
+.env

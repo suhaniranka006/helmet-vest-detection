@@ -1,3 +1,8 @@
+# READ ORDER: Step 5 of 9 — Count-based ground-truth evaluation metrics | Next: eval/run_eval.py
+# WHAT:  Pure-Python precision, recall, F1, and confusion count calculators against hand-labelled ground truth.
+# WHEN:  Executed after every evaluation batch run to score person-level and image-level safety predictions.
+# WHY:   Ensures safety evaluation prioritizes high unsafe recall and zero false SAFE predictions rather than misleading accuracy.
+# WHERE: Called by eval/run_eval.py and eval/compare_yolo_world.py; tested by tests/test_metrics.py; next -> eval/run_eval.py.
 """Pure-Python metrics comparing predicted verdicts with hand-labelled ground truth.
 
 Ground truth is a COUNT per image (how many people were fully equipped / not equipped /
@@ -28,9 +33,12 @@ def compute(truth, pred):
         n_pred = len(verdicts)
         true_people += t["people"]
         pred_people += n_pred
+        # WHY: Ground truth is per-image counts (not boxes), so `found` caps at t["people"]
+        #      and any surplus detections count as `extra_people` (false alarms / background).
         found += min(n_pred, t["people"])
         extra += max(0, n_pred - t["people"])
 
+        # FLOW: Compute image-level unsafe classification confusion matrix (TP/FP/FN/TN).
         truth_unsafe = t["ne"] > 0
         pred_unsafe = "NOT SAFE" in verdicts
         if truth_unsafe and pred_unsafe:
@@ -42,6 +50,8 @@ def compute(truth, pred):
         else:
             tn += 1
 
+        # WHY: Any predicted SAFE exceeding the true fully-equipped count must be a false SAFE,
+        #      which is the most dangerous failure mode in PPE monitoring.
         n_safe = verdicts.count("SAFE")
         pred_safe_total += n_safe
         false_safe += max(0, n_safe - t["eq"])

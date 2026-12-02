@@ -1,3 +1,8 @@
+# DEPLOY DEMO: Hugging Face Spaces Gradio frontend (ZeroGPU companion to Step 2 `app.py`)
+# WHAT:  Gradio live demo app that fetches `verdict.py`, `models/best_n.pt`, and sample photos on Spaces startup.
+# WHEN:  Runs remotely on Hugging Face Spaces ZeroGPU when visitors test the live public demo link.
+# WHY:   Provides a public shareable UI with GPU acceleration alongside the local Streamlit demo (`app.py`).
+# WHERE: Deployed to Hugging Face Spaces; downloads Step 1 `verdict.py` and weights from the GitHub main branch.
 """Helmet & Safety Vest Detection - Gradio demo for Hugging Face Spaces.
 
 Same logic as the Streamlit app (app.py in the repo root); only the screen code differs.

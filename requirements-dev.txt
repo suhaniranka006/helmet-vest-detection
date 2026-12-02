@@ -1,1 +1,9 @@
 pytest
+httpx
+fastapi
+python-multipart
+scikit-learn
+joblib
+pillow
+numpy
+opencv-python-headless

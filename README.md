@@ -100,46 +100,74 @@ How to read this honestly:
 - **Context.** The rule assumes helmet + vest everywhere. In a textile factory, workers without helmets are marked NOT SAFE although helmets may not be required there.
 - **No-Vest is the weakest class** (test mAP50 0.40). The dataset is small (1,359 images from 2023) and a missing vest is an *absence*, which is harder to learn.
 
-## Possible next steps
-- More and more varied data (night, far cameras, different helmet types), and class balancing for `No-Vest`.
-- Assign PPE to a person by body region (head for helmet, torso for vest) instead of box centre.
-- Evaluate the final verdict against hand-labelled ground truth, not only box metrics.
-- Video / webcam mode with tracking, so one person gets one stable verdict.
+## Possible next steps & recent upgrades
+Implemented upgrades in this repo:
+- **Body-region PPE assignment (`verdict.py`):** Matches `Helmet` / `No-Helmet` to the person's head region (`0–45%` height) and `Vest` / `No-Vest` to the torso region (`18–85%`), and resolves overlapping people by picking the single closest matching person (`mode="region"` default; legacy `"center"` kept for comparison). On the 39-image ground truth at 1280 px, false SAFE verdicts dropped from 2 to **1**.
+- **Zero-shot comparison (`eval/compare_yolo_world.py`):** Compared fine-tuned `YOLOv8n` against zero-shot `YOLO-World` (`yolov8s-worldv2.pt`) on the 39 ground-truth images (`imgsz=640`, `assign_mode=region`):
+  - Fine-tuned `YOLOv8n`: image accuracy **0.90**, unsafe precision **0.92**, **14** confirmed SAFE (`0` false SAFE), **2/11** clean images falsely flagged, **95.9 ms/img** CPU.
+  - Zero-shot `YOLO-World`: image accuracy **0.77**, unsafe precision **0.73**, **0** confirmed SAFE, **9/11** clean images falsely flagged, **140.7 ms/img** CPU.
+- **Scikit-learn meta-classifier (`meta_classifier.py`):** `StandardScaler` + `LogisticRegression(class_weight="balanced")` trained on 15 per-image detection/confidence features. 5-fold stratified out-of-fold CV on the 39 ground-truth images (`eval/meta_classifier_results.md`): **ROC-AUC 0.958**, **F1 0.857**, **recall 0.875**, **precision 0.840**, **accuracy 0.821**.
+- **Class-balanced training (`train_balanced.py`):** Oversamples images containing minority `No-Vest` annotations and applies copy-paste, mosaic, mixup, and HSV augmentations (ready for Colab/GPU retraining on the Roboflow dataset).
+- **Video & webcam tracking (`tracking.py` + Streamlit Video tab):** Ultralytics `ByteTrack` person tracking with a safety-first sliding-window verdict smoother (`TrackVerdictSmoother`).
+- **FastAPI REST API & Docker (`api.py`, `Dockerfile`):** `GET /health` and `POST /detect` returning per-person verdicts, bounding boxes, ignored PPE, latency, and optional meta-classifier probability.
 
-## Run the demo
+Still open for future data work:
+- More and more varied training data (night, far cameras, different helmet types) and retraining `best_n.pt` on Colab GPU with `train_balanced.py`.
+
+## Run the demo, API, and Docker
 ```bash
 pip install -r requirements.txt
-streamlit run app.py
-```
-The first run downloads the COCO `yolov8n.pt` person model automatically. Use the sidebar to pick an inference size (640 / 960 / 1280) and confidence thresholds, and upload an image or pick one from `samples/`.
 
-## Reproduce the training
-[`notebooks/helmet_vest_workflow.ipynb`](notebooks/helmet_vest_workflow.ipynb) runs everything on a free Colab T4 GPU: download the dataset, train YOLOv8n, evaluate on the test split, run the full pipeline on a photo, and run the ground-truth evaluation. [Open it in Colab](https://colab.research.google.com/github/suhaniranka006/helmet-vest-detection/blob/main/notebooks/helmet_vest_workflow.ipynb). You need your own Roboflow fork of the dataset and API key (kept in Colab Secrets). Re-running it from a clean notebook gave identical test numbers (fixed seed, deterministic mode).
+# 1. Streamlit UI (Photo + Video Tracking tabs)
+streamlit run app.py
+
+# 2. FastAPI REST server (/health and /detect)
+uvicorn api:app --host 0.0.0.0 --port 8000
+
+# 3. Docker (FastAPI default; override CMD for Streamlit on port 8501)
+docker build -t helmet-vest-detection .
+docker run -p 8000:8000 helmet-vest-detection
+```
+The first run downloads the COCO `yolov8n.pt` person model automatically. Use the Streamlit sidebar to pick an inference size (640 / 960 / 1280), PPE assignment rule (`region` / `center`), and confidence thresholds.
+
+## Reproduce the training & evaluations
+[`notebooks/helmet_vest_workflow.ipynb`](notebooks/helmet_vest_workflow.ipynb) runs training and evaluation on a free Colab T4 GPU (Roboflow API key in Colab Secrets). Locally you can also run:
+- `python eval/run_eval.py` -> writes `eval/results.md`
+- `python eval/compare_yolo_world.py` -> writes `eval/yolo_world_comparison.md`
+- `python meta_classifier.py` -> trains & saves `models/meta_classifier.joblib` and `eval/meta_classifier_results.md`
+- `python train_balanced.py --data path/to/data.yaml` -> `No-Vest` oversampled training
 
 ## Tests
-The Safe / Not-safe rule lives in `verdict.py` (pure Python, no model needed). `tests/` holds **72 tests**, run with pytest on every push through GitHub Actions:
-- 27 older `unittest`-style tests (the rule, the box assignment, and the evaluation metrics),
-- 45 pytest cases: tables of inputs with `parametrize`, a fixture, and an **exhaustive** check of all 16 label combinations (SAFE only when Helmet and Vest are present and no No-* label is).
-
-One test documents a known limitation: when two person boxes overlap, a helmet whose centre is inside both is given to both people.
+`tests/` holds **76 pytest test cases** run on every push through GitHub Actions:
+- `tests/test_verdict.py`: verdict logic, exhaustive 16-combination safety check, body-region assignment, and overlap tie-breaking.
+- `tests/test_metrics.py`: ground-truth count-based evaluation maths.
+- `tests/test_meta_classifier.py`: feature extraction and `LogisticRegression` / `RandomForest` CV pipeline.
+- `tests/test_tracking.py`: `TrackVerdictSmoother` sliding-window logic and synthetic OpenCV video round-trip.
+- `tests/test_api.py`: FastAPI `/health` and `/detect` endpoints (`TestClient` with mocked models).
+- `tests/test_train_balanced.py`: YOLO label counting, minority oversampling manifest, and YOLO-World prompt mapping.
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest -v
 ```
-The tests check the *rule*, not the model. Model quality is measured by the metrics above.
+The unit tests check the *logic, API, tracking, and pipelines* with lightweight/mocked inputs; model quality is measured by the evaluation scripts above.
 
 ## Repo layout
 ```
-app.py              Streamlit demo
-notebooks/          the Colab workflow: data, training, evaluation, verdict logic
-verdict.py          Safe / Not-safe logic (unit tested)
+app.py              Streamlit demo (Photo + Video Tracking tabs)
+api.py              FastAPI REST service (/health, /detect)
+verdict.py          Safe / Not-safe + body-region assignment logic (unit tested)
+tracking.py         Video / webcam tracking + sliding-window verdict smoother
+meta_classifier.py  Scikit-learn image-level safety meta-classifier
+train_balanced.py   Class-balanced oversampling + augmentation training script
+Dockerfile          Container build for FastAPI / Streamlit
+notebooks/          Colab training & evaluation workflow
 space/              Gradio version of the demo used on Hugging Face Spaces
-eval/               hand-labelled ground truth and evaluation scripts
-tests/              unit tests (run in CI)
+eval/               Hand-labelled ground truth, YOLO-World comparison, and eval reports
+tests/              Unit tests (run in CI)
 .github/workflows/  CI configuration
-models/best_n.pt    fine-tuned YOLOv8n weights
+models/             Fine-tuned YOLOv8n weights + saved meta-classifier
 samples/            16 free Pexels photos for the demo
-docs/               result screenshots used in this README
+docs/               Result screenshots used in this README
 requirements.txt
 ```
 

@@ -1,3 +1,8 @@
+# READ ORDER: Step 6 of 9 — 39-image ground-truth evaluation runner | Next: eval/compare_yolo_world.py
+# WHAT:  End-to-end 39-image ground-truth evaluation runner producing confusion counts and Markdown tables.
+# WHEN:  Run offline via CLI whenever model weights, thresholds, or matching logic changes.
+# WHY:   Measures real generalization (0.90 acc / 0.92 unsafe recall) instead of trusting training validation plots alone.
+# WHERE: Reads ground_truth.csv, runs verdict.py + eval/metrics.py, writes eval/results.md; next -> eval/compare_yolo_world.py.
 """Run the full pipeline on the labelled images and compare with ground truth.
 
 Usage (from the repo root, e.g. in Colab after `pip install ultralytics`):
@@ -32,6 +37,7 @@ def main():
     ap.add_argument("--settings", nargs="+", default=["640:0.40", "1280:0.20"],
                     help="imgsz:person_conf pairs")
     ap.add_argument("--ppe_conf", type=float, default=0.25)
+    ap.add_argument("--assign_mode", choices=["region", "center"], default="region")
     ap.add_argument("--out", default=os.path.join(ROOT, "eval", "results.md"))
     args = ap.parse_args()
 
@@ -43,8 +49,10 @@ def main():
     person_model = YOLO("yolov8n.pt")
 
     lines = ["# Ground-truth evaluation", "",
-             f"{len(truth)} hand-labelled images. People are compared by COUNT per image "
+             f"{len(truth)} hand-labelled images (assign_mode={args.assign_mode}). People are compared by COUNT per image "
              "(not matched one to one), so these are approximate.", ""]
+    # FLOW: Run the full 2-model + verdict pipeline across both imgsz:person_conf settings
+    #       (640:0.40 default vs 1280:0.20 high-recall) to measure real verdict accuracy vs mAP.
     for setting in args.settings:
         sz, pc = setting.split(":")
         sz, pc = int(sz), float(pc)
@@ -56,7 +64,7 @@ def main():
             items = [(ppe_model.names[int(c)], b.tolist())
                      for c, b in zip(ppe.boxes.cls, ppe.boxes.xyxy)]
             persons = [b.tolist() for b in per.boxes.xyxy]
-            labels, _ = assign_ppe(items, persons)
+            labels, _ = assign_ppe(items, persons, mode=args.assign_mode)
             pred[name] = [decide(l)[0] for l in labels]
         m = compute(truth, pred)
         lines += [f"## imgsz {sz}, person conf {pc}", "", "| Metric | Value |", "|---|---|"]
