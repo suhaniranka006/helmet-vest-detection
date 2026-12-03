@@ -157,6 +157,11 @@ python -m pytest -v
 ```
 The unit tests check the *logic, API, tracking, and pipelines* with lightweight/mocked inputs; model quality is measured by the evaluation scripts above.
 
+## CI/CD Pipeline (`.github/workflows/tests.yml`)
+1. **CI (`unit-tests`):** Runs all **77 pytest unit/API tests** on every push and pull request to `main`.
+2. **CD (`docker-cd`):** On every green push to `main`, builds the Docker image, starts the container and probes `/health/live` + `/health/ready`, and pushes `:latest` + `:<commit-sha>` to Docker Hub (`suhanijainn006/helmet-vest-detection`) when `DOCKERHUB_USERNAME` & `DOCKERHUB_TOKEN` repository secrets are set.
+3. **HF Spaces Sync:** The Hugging Face Space fetches `verdict.py`, `models/best_n.pt`, and `samples/` directly from `main`.
+
 ## Repo layout
 ```
 app.py              Streamlit demo (Photo + Video Tracking tabs)
