@@ -6,6 +6,8 @@ Built end to end as a learning project: dataset selection, fine-tuning on free C
 
 **Live demo:** https://huggingface.co/spaces/suhani006/helmet-vest-detection (Hugging Face Space; the first load can take a few seconds). The Space downloads the model and sample photos from this repository on start-up.
 
+**Docker Hub image:** https://hub.docker.com/r/suhanijainn006/helmet-vest-detection (`docker pull suhanijainn006/helmet-vest-detection:latest`)
+
 > Only public data and open-source models are used. No company data or code.
 
 ## Problem
@@ -109,7 +111,7 @@ Implemented upgrades in this repo:
 - **Scikit-learn meta-classifier (`meta_classifier.py`):** `StandardScaler` + `LogisticRegression(class_weight="balanced")` trained on 15 per-image detection/confidence features. 5-fold stratified out-of-fold CV on the 39 ground-truth images (`eval/meta_classifier_results.md`): **ROC-AUC 0.958**, **F1 0.857**, **recall 0.875**, **precision 0.840**, **accuracy 0.821**.
 - **Class-balanced training (`train_balanced.py`):** Oversamples images containing minority `No-Vest` annotations and applies copy-paste, mosaic, mixup, and HSV augmentations (ready for Colab/GPU retraining on the Roboflow dataset).
 - **Video & webcam tracking (`tracking.py` + Streamlit Video tab):** Ultralytics `ByteTrack` person tracking with a safety-first sliding-window verdict smoother (`TrackVerdictSmoother`).
-- **FastAPI REST API & Docker (`api.py`, `Dockerfile`):** `GET /health` and `POST /detect` returning per-person verdicts, bounding boxes, ignored PPE, latency, and optional meta-classifier probability.
+- **FastAPI REST API & Docker (`api.py`, `Dockerfile`):** `GET /health/live`, `GET /health/ready`, `GET /health`, and `POST /detect` with Pydantic response schemas, upload size/dimension guards (`HTTP 413`/`400`), optional `X-API-Key` auth (`HTTP 401`), sliding-window rate limiting (`HTTP 429`), thread-safe locking, and non-blocking `asyncio.to_thread` inference. Published on Docker Hub at [`suhanijainn006/helmet-vest-detection`](https://hub.docker.com/r/suhanijainn006/helmet-vest-detection).
 
 Still open for future data work:
 - More and more varied training data (night, far cameras, different helmet types) and retraining `best_n.pt` on Colab GPU with `train_balanced.py`.
@@ -121,10 +123,14 @@ pip install -r requirements.txt
 # 1. Streamlit UI (Photo + Video Tracking tabs)
 streamlit run app.py
 
-# 2. FastAPI REST server (/health and /detect)
+# 2. FastAPI REST server (/health/live, /health/ready, /health, /detect)
 uvicorn api:app --host 0.0.0.0 --port 8000
 
-# 3. Docker (FastAPI default; override CMD for Streamlit on port 8501)
+# 3. Docker Hub (pre-built CPU image, ~806 MB — override CMD for Streamlit on port 8501)
+docker pull suhanijainn006/helmet-vest-detection:latest
+docker run -p 8000:8000 suhanijainn006/helmet-vest-detection:latest
+
+# Or build locally from Dockerfile
 docker build -t helmet-vest-detection .
 docker run -p 8000:8000 helmet-vest-detection
 ```
@@ -138,7 +144,7 @@ The first run downloads the COCO `yolov8n.pt` person model automatically. Use th
 - `python train_balanced.py --data path/to/data.yaml` -> `No-Vest` oversampled training
 
 ## Tests
-`tests/` holds **76 pytest test cases** run on every push through GitHub Actions:
+`tests/` holds **77 pytest test cases** run on every push through GitHub Actions:
 - `tests/test_verdict.py`: verdict logic, exhaustive 16-combination safety check, body-region assignment, and overlap tie-breaking.
 - `tests/test_metrics.py`: ground-truth count-based evaluation maths.
 - `tests/test_meta_classifier.py`: feature extraction and `LogisticRegression` / `RandomForest` CV pipeline.

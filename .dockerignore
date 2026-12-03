@@ -11,4 +11,5 @@ runs/
 tests/
 weights/
 yolov8*.pt
+!yolov8n.pt
 .env
